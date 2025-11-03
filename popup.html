@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>FocusFlow</title>
+    <style>
+      body {
+        width: 230px;
+        font-family: Arial;
+        text-align: center;
+        padding: 10px;
+      }
+      #timer {
+        font-size: 22px;
+        margin-bottom: 10px;
+        font-weight: bold;
+      }
+      button {
+        margin: 5px;
+        padding: 6px 12px;
+        border: none;
+        border-radius: 6px;
+        color: white;
+        cursor: pointer;
+        font-weight: bold;
+      }
+      #startBtn {
+        background-color: #28a745;
+      }
+      #startBtn:disabled {
+        background-color: #6c757d;
+      }
+      #stopBtn {
+        background-color: #dc3545;
+      }
+      #stopBtn:disabled {
+        background-color: #6c757d;
+      }
+      #addSiteBtn {
+        background-color: #28a745;
+      }
+      input {
+        width: 140px;
+        padding: 4px;
+      }
+      ul {
+        text-align: left;
+        padding-left: 20px;
+      }
+      li {
+        margin: 2px 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      h4 {
+        margin-top: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h3>FocusFlow</h3>
+    <div id="timer">25:00</div>
+    <button id="startBtn">Start Focus</button>
+    <button id="stopBtn">Stop</button>
+    <p id="status">Focus mode is OFF</p>
+
+    <hr />
+    <h4>Blocked Sites</h4>
+    <input type="text" id="siteInput" placeholder="example: youtube.com" />
+    <button id="addSiteBtn">Add</button>
+    <ul id="blockedSitesList"></ul>
+
+    <hr />
+    <h4>Time Spent on Social Media(this week)</h4>
+    <ul id="siteStats"></ul>
+    <!-- THIS WAS MISSING OR MISNAMED -->
+
+    <script src="popup.js"></script>
+  </body>
+</html>

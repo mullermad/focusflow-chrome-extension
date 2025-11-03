@@ -1,0 +1,30 @@
+body {
+    width: 220px;
+    text-align: center;
+    font-family: Arial, sans-serif;
+    padding: 10px;
+}
+
+h2 {
+    color: #2d89ef;
+}
+
+button {
+    margin: 5px;
+    padding: 6px 12px;
+    border: none;
+    border-radius: 5px;
+    background: #2d89ef;
+    color: white;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #1b5fcc;
+}
+
+#status {
+    color: #333;
+    font-size: 12px;
+    margin-top: 8px;
+}
