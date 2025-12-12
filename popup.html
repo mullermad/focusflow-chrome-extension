@@ -4,77 +4,206 @@
     <meta charset="UTF-8" />
     <title>FocusFlow</title>
     <style>
+      :root {
+        --bg-color: #ffffff;
+        --text-color: #333333;
+        --card-bg: #f9f9f9;
+        --border-color: #eee;
+        --bar-color: #3498db;
+        --bar-bg: #e0e0e0;
+        --badge-bg: #e9ecef;
+      }
+
+      body.dark-mode {
+        --bg-color: #1e1e1e;
+        --text-color: #e0e0e0;
+        --card-bg: #2d2d2d;
+        --border-color: #444;
+        --bar-color: #bb86fc;
+        --bar-bg: #444;
+        --badge-bg: #333;
+      }
+
       body {
-        width: 230px;
-        font-family: Arial;
+        width: 320px;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         text-align: center;
-        padding: 10px;
+        padding: 15px;
+        background-color: var(--bg-color);
+        color: var(--text-color);
+        transition: background 0.3s, color 0.3s;
       }
+
+      /* Header & Toggle */
+      .header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 15px;
+      }
+      h3 { margin: 0; }
+      
+      .theme-toggle {
+        background: none;
+        border: none;
+        cursor: pointer;
+        font-size: 1.2rem;
+        padding: 0;
+      }
+
+      /* Timer */
       #timer {
-        font-size: 22px;
-        margin-bottom: 10px;
+        font-size: 32px;
         font-weight: bold;
+        margin: 10px 0;
+        font-variant-numeric: tabular-nums;
       }
+
+      /* Buttons */
       button {
-        margin: 5px;
-        padding: 6px 12px;
+        padding: 8px 16px;
         border: none;
         border-radius: 6px;
         color: white;
         cursor: pointer;
-        font-weight: bold;
+        font-weight: 600;
+        transition: opacity 0.2s;
       }
-      #startBtn {
-        background-color: #28a745;
+      button:hover { opacity: 0.9; }
+      
+      #startBtn { background-color: #28a745; }
+      #stopBtn { background-color: #dc3545; }
+      #addSiteBtn { background-color: #007bff; margin-left: 5px;}
+
+      #startBtn:disabled, #stopBtn:disabled {
+        background-color: #6c757d !important;
+        cursor: not-allowed;
+        opacity: 0.6;
       }
-      #startBtn:disabled {
-        background-color: #6c757d;
-      }
-      #stopBtn {
-        background-color: #dc3545;
-      }
-      #stopBtn:disabled {
-        background-color: #6c757d;
-      }
-      #addSiteBtn {
-        background-color: #28a745;
-      }
+
+      /* Inputs */
       input {
-        width: 140px;
-        padding: 4px;
+        padding: 8px;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        width: 60%;
       }
-      ul {
-        text-align: left;
-        padding-left: 20px;
+
+      /* Lists */
+      ul { text-align: left; padding: 0; list-style: none; }
+
+      #blockedSitesList {
+        max-height: 150px;       
+        overflow-y: auto;        
+        border: 1px solid var(--border-color);
+        border-radius: 4px;
+        padding: 5px;
+        margin-bottom: 15px;
       }
+
       li {
-        margin: 2px 0;
+        background: var(--card-bg);
+        margin: 5px 0;
+        padding: 8px;
+        border-radius: 4px;
         display: flex;
         justify-content: space-between;
         align-items: center;
+        border: 1px solid var(--border-color);
       }
-      h4 {
+      
+      .remove-btn {
+        background: transparent;
+        color: var(--text-color);
+        border: none;
+        cursor: pointer;
+        font-size: 14px;
+        padding: 0 5px;
+      }
+
+      /* Stats Header & Badge */
+      .stats-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 5px;
+      }
+      
+      .stats-header h4 {
+        margin: 0;
+        text-align: left;
+      }
+
+      .total-badge {
+        background-color: var(--badge-bg);
+        padding: 2px 8px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: bold;
+        color: var(--bar-color);
+      }
+
+      /* Bar Graph CSS */
+      .chart-container {
         margin-top: 10px;
+        text-align: left;
       }
+      .bar-row { margin-bottom: 8px; font-size: 12px; }
+      .bar-label {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 2px;
+      }
+      .bar-track {
+        background-color: var(--bar-bg);
+        height: 8px;
+        border-radius: 4px;
+        overflow: hidden;
+        width: 100%;
+      }
+      .bar-fill {
+        background-color: var(--bar-color);
+        height: 100%;
+        border-radius: 4px;
+        transition: width 0.5s ease;
+      }
+
+      hr { border: 0; border-top: 1px solid var(--border-color); margin: 15px 0; }
     </style>
   </head>
   <body>
-    <h3>FocusFlow</h3>
-    <div id="timer">25:00</div>
-    <button id="startBtn">Start Focus</button>
-    <button id="stopBtn">Stop</button>
-    <p id="status">Focus mode is OFF</p>
+    <div class="header">
+      <h3>FocusFlow</h3>
+      <button id="themeToggle" class="theme-toggle" title="Toggle Dark Mode">🌓</button>
+    </div>
+
+    <div id="timer">60:00</div>
+    
+    <div>
+      <button id="startBtn">Start Focus</button>
+      <button id="stopBtn">Stop</button>
+    </div>
+    <p id="status" style="font-size: 12px; margin-top: 5px;">Focus mode is OFF</p>
 
     <hr />
-    <h4>Blocked Sites</h4>
-    <input type="text" id="siteInput" placeholder="example: youtube.com" />
-    <button id="addSiteBtn">Add</button>
+    
+    <div style="display: flex; justify-content: center; align-items: center; margin-bottom: 10px;">
+      <input type="text" id="siteInput" placeholder="e.g. youtube.com" />
+      <button id="addSiteBtn">Add</button>
+    </div>
+    
+    <h4 style="text-align: left; margin-bottom: 5px;">Blocked Sites</h4>
     <ul id="blockedSitesList"></ul>
 
     <hr />
-    <h4>Time Spent on Social Media(this week)</h4>
-    <ul id="siteStats"></ul>
-    <!-- THIS WAS MISSING OR MISNAMED -->
+    
+    <!-- NEW: Stats Header with Total -->
+    <div class="stats-header">
+      <h4>Weekly Social Stats</h4>
+      <span id="totalTime" class="total-badge">Total: 0s</span>
+    </div>
+    
+    <div id="statsGraph" class="chart-container"></div>
 
     <script src="popup.js"></script>
   </body>

@@ -1,5 +1,5 @@
 // --- Constants ---
-const FOCUS_DURATION = 60 * 60; // 60 minutes in seconds
+const FOCUS_DURATION = 60 * 60; // 60 minutes
 
 const TRACKED_SITES = [
   "youtube.com",
@@ -7,19 +7,48 @@ const TRACKED_SITES = [
   "facebook.com",
   "tiktok.com",
   "linkedin.com",
+  "twitter.com",
+  "x.com",
+  "reddit.com",
 ];
 
-let activeSite = null;
-let lastActiveTime = Date.now();
+// --- Global Cache for Instant Blocking ---
+let CACHE_FOCUS_MODE = false;
+let CACHE_BLOCKED_SITES = [];
+
+// --- Initialization ---
+chrome.alarms.create("heartbeat", { periodInMinutes: 1 });
+
+// Load initial state
+chrome.storage.local.get(
+  "focusMode",
+  (data) => (CACHE_FOCUS_MODE = !!data.focusMode)
+);
+chrome.storage.sync.get(
+  { blockedSites: [] },
+  (data) => (CACHE_BLOCKED_SITES = data.blockedSites || [])
+);
+
+// Listen for updates
+chrome.storage.onChanged.addListener((changes, namespace) => {
+  if (namespace === "local" && changes.focusMode) {
+    CACHE_FOCUS_MODE = changes.focusMode.newValue;
+    if (CACHE_FOCUS_MODE) blockAllTabs();
+  }
+  if (namespace === "sync" && changes.blockedSites) {
+    CACHE_BLOCKED_SITES = changes.blockedSites.newValue || [];
+    if (CACHE_FOCUS_MODE) blockAllTabs();
+  }
+});
 
 // --- Messaging ---
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === "startFocus") {
-    startFocus();
-    sendResponse({ success: true });
+    startFocus().then(() => sendResponse({ success: true }));
+    return true;
   } else if (msg.action === "stopFocus") {
-    stopFocus();
-    sendResponse({ success: true });
+    stopFocus().then(() => sendResponse({ success: true }));
+    return true;
   } else if (msg.action === "getStatus") {
     getStatus().then(sendResponse);
     return true;
@@ -27,11 +56,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     getWeeklyStats().then(sendResponse);
     return true;
   } else if (msg.action === "checkTab" && msg.tabId && msg.url) {
-    checkAndBlock({ id: msg.tabId, url: msg.url });
+    if (CACHE_FOCUS_MODE && shouldBlockUrl(msg.url)) {
+      chrome.tabs.update(msg.tabId, {
+        url: chrome.runtime.getURL("blocked.html"),
+      });
+    }
   }
 });
 
-// --- Focus Timer ---
+// --- Alarm (Heartbeat) ---
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "heartbeat") {
+    updateCurrentSession();
+    checkTimerStatus();
+  }
+});
+
+// --- INSTANT BLOCKING LISTENER ---
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url) {
+    if (CACHE_FOCUS_MODE && shouldBlockUrl(changeInfo.url)) {
+      chrome.tabs.update(tabId, { url: chrome.runtime.getURL("blocked.html") });
+    }
+    handleStateChange();
+  }
+});
+
+// --- Focus Logic ---
 async function startFocus() {
   const startTime = Date.now();
   await chrome.storage.local.set({
@@ -39,8 +90,6 @@ async function startFocus() {
     startTime,
     duration: FOCUS_DURATION,
   });
-
-  chrome.tabs.query({}, (tabs) => tabs.forEach(checkAndBlock));
 }
 
 async function stopFocus() {
@@ -51,6 +100,62 @@ async function stopFocus() {
   });
 }
 
+function blockAllTabs() {
+  chrome.tabs.query({}, (tabs) => {
+    tabs.forEach((tab) => {
+      if (tab.url && shouldBlockUrl(tab.url)) {
+        chrome.tabs.update(tab.id, {
+          url: chrome.runtime.getURL("blocked.html"),
+        });
+      }
+    });
+  });
+}
+
+// --- INTELLIGENT BLOCK CHECKER ---
+function shouldBlockUrl(url) {
+  if (!url || url.startsWith("chrome://") || url.includes("blocked.html"))
+    return false;
+
+  try {
+    let hostname = new URL(url).hostname.toLowerCase();
+
+    // Check against every site in the blocked list
+    return CACHE_BLOCKED_SITES.some((site) => {
+      // Clean up the blocked site (remove http, www, paths)
+      let cleanSite = site
+        .replace(/^https?:\/\//, "")
+        .replace(/^www\./, "")
+        .replace(/\/.*$/, "")
+        .toLowerCase();
+
+      // Match if hostname IS the site OR hostname ENDS WITH .site
+      // Example: "facebook.com" blocks "facebook.com" AND "web.facebook.com"
+      return hostname === cleanSite || hostname.endsWith("." + cleanSite);
+    });
+  } catch (e) {
+    return false;
+  }
+}
+
+// --- Timer Status Logic ---
+async function checkTimerStatus() {
+  const data = await chrome.storage.local.get([
+    "focusMode",
+    "startTime",
+    "duration",
+  ]);
+  if (data.focusMode && data.startTime) {
+    const elapsed = Math.floor((Date.now() - data.startTime) / 1000);
+    const duration = data.duration || FOCUS_DURATION;
+
+    if (elapsed >= duration) {
+      await stopFocus();
+      await chrome.storage.sync.set({ blockedSites: [] });
+    }
+  }
+}
+
 async function getStatus() {
   const data = await chrome.storage.local.get([
     "focusMode",
@@ -58,109 +163,105 @@ async function getStatus() {
     "duration",
   ]);
   const { focusMode, startTime, duration } = data;
-  let timeRemaining = duration ?? FOCUS_DURATION;
 
-  if (focusMode && startTime) {
-    const elapsed = Math.floor((Date.now() - startTime) / 1000);
-    timeRemaining = duration - elapsed;
-    if (timeRemaining <= 0) {
-      stopFocus();
-      return { focusMode: false, timeRemaining: FOCUS_DURATION };
-    }
-  }
+  if (!focusMode || !startTime)
+    return { focusMode: false, timeRemaining: FOCUS_DURATION };
 
-  return { focusMode: !!focusMode, timeRemaining };
+  const elapsed = Math.floor((Date.now() - startTime) / 1000);
+  let timeRemaining = (duration || FOCUS_DURATION) - elapsed;
+
+  if (timeRemaining <= 0)
+    return { focusMode: false, timeRemaining: FOCUS_DURATION };
+
+  return { focusMode: true, timeRemaining };
 }
 
-// --- Tab Blocking ---
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (!changeInfo.url) return;
-  chrome.storage.local.get("focusMode", ({ focusMode }) => {
-    if (focusMode) checkAndBlock(tab);
-    trackSiteTime(tab);
-  });
-});
+// --- Tracking Logic ---
+let currentTracking = { domain: null, startTime: null };
 
-chrome.tabs.onActivated.addListener((activeInfo) => {
-  chrome.tabs.get(activeInfo.tabId, (tab) => {
-    chrome.storage.local.get("focusMode", ({ focusMode }) => {
-      if (focusMode) checkAndBlock(tab);
-      trackSiteTime(tab);
-    });
-  });
-});
-
-function checkAndBlock(tab) {
-  if (!tab.url) return;
-  let hostname;
+function getTrackedDomain(url) {
+  if (!url) return null;
   try {
-    hostname = new URL(tab.url).hostname.toLowerCase();
+    const hostname = new URL(url).hostname.replace("www.", "").toLowerCase();
+    return TRACKED_SITES.find((site) => hostname.includes(site));
   } catch {
-    return;
+    return null;
   }
-
-  chrome.storage.sync.get({ blockedSites: [] }, ({ blockedSites }) => {
-    for (const site of blockedSites) {
-      const cleaned = site
-        .replace(/^https?:\/\//, "")
-        .replace(/\/.*$/, "")
-        .toLowerCase();
-      if (hostname === cleaned || hostname.endsWith(cleaned)) {
-        chrome.tabs.update(tab.id, {
-          url: chrome.runtime.getURL("blocked.html"),
-        });
-        return;
-      }
-    }
-  });
 }
 
-// --- Time Tracking ---
-
-async function trackSiteTime(tab) {
-  if (!tab.url) return;
-  let hostname;
-  try {
-    hostname = new URL(tab.url).hostname.replace("www.", "").toLowerCase();
-  } catch {
+async function updateCurrentSession() {
+  if (
+    !currentTracking.domain ||
+    !TRACKED_SITES.includes(currentTracking.domain) ||
+    !currentTracking.startTime
+  )
     return;
-  }
+  const now = Date.now();
+  const seconds = Math.floor((now - currentTracking.startTime) / 1000);
+  currentTracking.startTime = now;
 
-  const matchedSite = TRACKED_SITES.find((site) => hostname.endsWith(site));
-  if (!matchedSite) {
-    activeSite = null;
-    lastActiveTime = Date.now();
-    return;
-  }
-
-  if (activeSite) {
-    const now = Date.now();
-    const delta = Math.floor((now - lastActiveTime) / 1000);
+  if (seconds > 0) {
     const weekKey = getWeekKey();
     const storage = await chrome.storage.local.get("timeTracking");
     const timeTracking = storage.timeTracking || {};
-
     if (!timeTracking[weekKey]) timeTracking[weekKey] = {};
-    if (!timeTracking[weekKey][activeSite])
-      timeTracking[weekKey][activeSite] = 0;
+    if (!timeTracking[weekKey][currentTracking.domain])
+      timeTracking[weekKey][currentTracking.domain] = 0;
 
-    timeTracking[weekKey][activeSite] += delta;
+    timeTracking[weekKey][currentTracking.domain] += seconds;
     await chrome.storage.local.set({ timeTracking });
   }
-
-  activeSite = matchedSite; // use the canonical site name
-  lastActiveTime = Date.now();
 }
 
-// --- Weekly Key ---
+async function handleStateChange() {
+  await updateCurrentSession();
+
+  chrome.windows.getCurrent((win) => {
+    if (!win || !win.focused) {
+      currentTracking = { domain: null, startTime: null };
+      return;
+    }
+
+    chrome.tabs.query({ active: true, windowId: win.id }, (tabs) => {
+      const tab = tabs[0];
+      if (!tab) {
+        currentTracking = { domain: null, startTime: null };
+        return;
+      }
+
+      // Attempt Block
+      if (CACHE_FOCUS_MODE && shouldBlockUrl(tab.url)) {
+        chrome.tabs.update(tab.id, {
+          url: chrome.runtime.getURL("blocked.html"),
+        });
+        // Don't track time if blocked
+        currentTracking = { domain: null, startTime: null };
+        return;
+      }
+
+      const domain = getTrackedDomain(tab.url);
+      if (domain) {
+        if (currentTracking.domain !== domain) {
+          currentTracking = { domain: domain, startTime: Date.now() };
+        }
+      } else {
+        currentTracking = { domain: null, startTime: null };
+      }
+    });
+  });
+}
+
+// Listeners
+chrome.tabs.onActivated.addListener(handleStateChange);
+chrome.windows.onFocusChanged.addListener(handleStateChange);
+
+// Date Helpers
 function getWeekKey() {
   const now = new Date();
   const year = now.getFullYear();
   const week = getWeekNumber(now);
   return `week-${year}-${week}`;
 }
-
-// ISO Week Number
 function getWeekNumber(d) {
   d = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   const dayNum = d.getUTCDay() || 7;
@@ -168,42 +269,8 @@ function getWeekNumber(d) {
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
 }
-
-// --- Get Weekly Stats ---
 async function getWeeklyStats() {
   const weekKey = getWeekKey();
   const storage = await chrome.storage.local.get("timeTracking");
-  const timeTracking = storage.timeTracking || {};
-  return timeTracking[weekKey] || {};
+  return (storage.timeTracking || {})[weekKey] || {};
 }
-
-// --- Notifications ---
-function notifyTimeSpent(stats) {
-  let message = "";
-  for (const [site, seconds] of Object.entries(stats)) {
-    if (seconds > 0) {
-      const min = Math.floor(seconds / 60);
-      const sec = seconds % 60;
-      message += `${capitalize(site)}: ${min}m ${sec}s\n`;
-    }
-  }
-  if (!message) return;
-
-  chrome.notifications.create({
-    type: "basic",
-    iconUrl: "icons/icon128.png",
-    title: "Social Media Time Report (This Week)",
-    message,
-  });
-}
-
-function capitalize(str) {
-  return str.charAt(0).toUpperCase() + str.slice(1);
-}
-
-// --- Weekly notifications (commented for now) ---
-
-setInterval(async () => {
-  const stats = await getWeeklyStats();
-  notifyTimeSpent(stats);
-}, 7 * 24 * 60 * 60 * 1000); // once a week
